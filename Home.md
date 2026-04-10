@@ -4,11 +4,14 @@
 
 Welcome to the **Automation Library** wiki — the full reference for integrating and using this Android automation framework.
 
+> [!TIP]
+> Use the **sidebar** on the right to navigate between pages quickly.
+
 ## Overview
 
 This library provides a complete backend for computer vision-based automation on Android devices. It handles screenshot capture, image processing (via OpenCV), programmatic gesture dispatch, and integrations with external services — so you can focus on your automation logic.
 
-### Architecture
+## Architecture
 
 ```mermaid
 graph TD
