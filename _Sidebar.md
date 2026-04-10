@@ -1,7 +1,5 @@
 # [[Home]]
 
----
-
 # Core Services
 
 ### [[BotService]]
