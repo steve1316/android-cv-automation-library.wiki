@@ -1,5 +1,7 @@
 # Automation Library Wiki
 
+> Last updated: 2026-04-09
+
 Welcome to the **Automation Library** wiki — the full reference for integrating and using this Android automation framework.
 
 ## Overview
