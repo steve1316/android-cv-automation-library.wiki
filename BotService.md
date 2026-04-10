@@ -3,7 +3,7 @@
 `com.steve1316.automation_library.utils.BotService`
 
 **Type:** Android `Service`
-**Source:** [BotService.kt](../app/src/main/java/com/steve1316/automation_library/utils/BotService.kt)
+**Source:** [BotService.kt](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/utils/BotService.kt)
 
 ## Overview
 
