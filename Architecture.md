@@ -1,6 +1,6 @@
 # Architecture
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 This page explains how the pieces fit together at runtime: who starts whom, which thread runs what, how a run is stopped, what global state exists, and where files are written. Read [[Getting Started]] first if you have not integrated the library yet.
 
@@ -95,16 +95,18 @@ What each trigger actually does:
 | Tap the floating button while running | `thread.interrupt()`, then `performCleanUp()` on the main thread | Both still running |
 | Screen turns off | [[ScreenStateReceiver]]: `disableGestures()`, `interruptBotThread()` | Both still running |
 | Uncaught exception, or host posts `ExceptionEvent` | `BotService.onExceptionEvent()` -> notification, Discord, `performCleanUp()` | Both still running |
-| Drag the button onto the X target | `dismissOverlayButton()`: interrupt, clean up, `stopService(MediaProjectionService)`, `stopSelf()` | Both stopped |
-| Notification Stop action | [[StopServiceReceiver]]: `stopService(MediaProjectionService)` | [[MediaProjectionService]] stopped |
-| Host sends `getStopIntent()` with `startService()` | `MediaProjection.stop()` -> `MediaProjectionStopCallback.onStop()` | Both stopped, notification cancelled, `JSEvent("MediaProjectionService", "Not Running")` posted. An active run is **not** interrupted. |
-| Android revokes the projection | Same `onStop()` callback as above | Both stopped. An active run is **not** interrupted. |
+| Drag the button onto the X target | `dismissOverlayButton()`: interrupt, clean up, `stopService(MediaProjectionService)`, `stopSelf()` | Both stopped, projection released |
+| Notification Stop action | [[StopServiceReceiver]]: `stopService(MediaProjectionService)` -> its `onDestroy()` stops the projection -> `onStop()` | Both stopped, active run ended |
+| Host sends `getStopIntent()` with `startService()` | `MediaProjection.stop()` -> `MediaProjectionStopCallback.onStop()` | Both stopped, notification cancelled, `JSEvent("MediaProjectionService", "Not Running")` posted, active run ended |
+| Android revokes the projection | Same `onStop()` callback as above | Both stopped, active run ended |
 
 > [!NOTE]
-> Only the STOP intent and a system revoke run `MediaProjectionStopCallback.onStop()`, which releases the virtual display and posts the "Not Running" event. The notification Stop action and the dismiss target call `stopService()` instead. Prefer `startService(MediaProjectionService.getStopIntent(context))` when you stop the services from your own code.
+> Every path that stops [[MediaProjectionService]] ends in `MediaProjectionStopCallback.onStop()`, which releases the virtual display, stops [[BotService]] and posts the "Not Running" event. The STOP intent and a system revoke reach it directly. `stopService()` reaches it through the service's `onDestroy()`, which stops the projection (since v2.8.2).
+
+When the services stop in the middle of a run, `BotService.onDestroy()` ends the run the same way the screen turning off does. It disables gestures, interrupts the bot thread and runs `performCleanUp()`. Neither that cleanup nor the bot thread's own `finally` posts a notification or touches the overlay afterwards, and screenshots return `null` once the projection is gone.
 
 > [!WARNING]
-> The last three rows do not end a run in progress. `BotService.onDestroy()` does not interrupt the bot thread or run `performCleanUp()`, so the run continues until a screenshot or gesture fails. Before stopping the services yourself, call `MyAccessibilityService.disableGestures()` and `BotService.interruptBotThread()`.
+> Before v2.8.2, the last three rows left the bot thread running on stale screenshots with no overlay or notification left to stop it. On the emulator it kept tapping until the app was force-stopped. On older versions, call `MyAccessibilityService.disableGestures()` and `BotService.interruptBotThread()` before stopping the services yourself.
 
 ## Threading Model
 
@@ -129,7 +131,7 @@ Most of the library is static. Knowing what lives where helps when something lea
 |---|---|---|
 | [[BotService]] | `isRunning` (volatile), the bot `thread` | `isRunning` is set at start and cleared in `performCleanUp()` |
 | [[MyAccessibilityService]] | `instance`, `isGestureAllowed`, `enableTextToPaste`, `textToPaste` | `isGestureAllowed` is re-enabled on each start. `textToPaste` clears itself after one paste. |
-| [[MediaProjectionService]] | `mediaProjection`, `imageReader`, `virtualDisplay`, `isRunning`, cached `lastBitmap` | `onStop()` clears `mediaProjection`, `isRunning` and `lastBitmap`, and releases `virtualDisplay`. `imageReader` is never closed. A `stopService()` stop clears none of them. |
+| [[MediaProjectionService]] | `mediaProjection`, `imageReader`, `virtualDisplay`, `isRunning`, cached `lastBitmap` | `onStop()` clears `mediaProjection`, `isRunning` and `lastBitmap`, and releases `virtualDisplay`. `imageReader` is never closed. Every stop path reaches `onStop()` since v2.8.2. |
 | [[SharedData]] | Display metrics, template folder and extension, `guidanceRegions` | Display metrics on every virtual display (re)creation. The rest only when you change them. |
 | [[MessageLog]] | In-memory log lines, start time, `debugMode`, `disableOutput`, file name prefix and suffix | `MessageLog.start()` at the start of each run. `debugMode` is set by [[BotService]] just before that. |
 | [[DiscordUtils]] | `queue`, `client`, `dmChannel`, `discordToken`, `discordUserID` | The queue is cleared at run start only when Discord is enabled, so it grows with exception traces when Discord is off. Credentials stay cached until the process dies. |

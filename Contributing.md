@@ -1,6 +1,6 @@
 # Contributing
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 This page is for people working on the library itself: how the repository is laid out, how to build, format and test it, how to try changes in a real app before releasing, and how releases reach JitPack.
 
@@ -79,7 +79,7 @@ Test changes in a real app without publishing to JitPack:
 
 1. Set a SNAPSHOT version in `gradle/libs.versions.toml`:
    ```toml
-   app-versionName = "2.8.2-SNAPSHOT"
+   app-versionName = "2.8.3-SNAPSHOT"
    ```
 2. Publish to your local Maven repository (`~/.m2/repository/`):
    ```bash
@@ -96,7 +96,7 @@ Test changes in a real app without publishing to JitPack:
    ```
 4. Point the dependency at the local artifact. Note that the coordinates differ from JitPack's:
    ```kotlin
-   implementation("com.github.steve1316:automation_library:2.8.2-SNAPSHOT")
+   implementation("com.github.steve1316:automation_library:2.8.3-SNAPSHOT")
    ```
 
 | Source | Coordinates |
@@ -109,8 +109,8 @@ Re-run `publishToMavenLocal` after every change. The `-SNAPSHOT` suffix makes Gr
 ## Releasing
 
 1. Merge the changes into `main`.
-2. Bump `app-versionName` in `gradle/libs.versions.toml` in its own commit (the history uses messages like "Bump to 2.8.1").
-3. Create a GitHub release with a tag equal to the version, **without** a `v` prefix (`2.8.1`).
+2. Bump `app-versionName` in `gradle/libs.versions.toml` in its own commit (the history uses messages like "Bump to 2.8.2").
+3. Create a GitHub release with a tag equal to the version, **without** a `v` prefix (`2.8.2`).
 4. JitPack builds the tag the first time anyone requests it, using `jitpack.yml` (OpenJDK 17, `./gradlew publishToMavenLocal`). Open [the JitPack page](https://jitpack.io/#steve1316/android-cv-automation-library) and request the new tag to trigger the build and check its log.
 5. Update consumer apps to the new tag.
 

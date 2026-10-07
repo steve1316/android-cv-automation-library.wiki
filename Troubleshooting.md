@@ -1,6 +1,6 @@
 # Troubleshooting
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 Problems people hit when integrating or running the library, grouped by area. Each entry gives the symptom, the cause, and the fix.
 
@@ -128,9 +128,9 @@ Check, in order:
 
 ### The notification's Stop button does nothing, or the bot keeps running after it
 
-**Cause:** Either [[StopServiceReceiver]] is not declared in your manifest, or it is and works as written: it only calls `stopService()` on [[MediaProjectionService]]. That does not interrupt an active run, and the floating button stays.
+**Cause:** Either [[StopServiceReceiver]] is not declared in your manifest, or the app uses a library version before 2.8.2. Before 2.8.2, stopping the services did not end an active run, so the bot kept tapping with no overlay or notification left.
 
-**Fix:** Add the `<receiver>` entry from [[Getting Started]]. To actually stop a run, tap the floating button, drag it onto the X target, or interrupt the run from your own code as shown in [[Getting Started]].
+**Fix:** Add the `<receiver>` entry from [[Getting Started]], and update to library 2.8.2 or later. On older versions, interrupt the run before stopping the services, as described in [Stopping](Getting-Started#9-stopping).
 
 ### The notification says "Completed successfully with no errors." after I stopped the bot
 

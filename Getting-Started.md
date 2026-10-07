@@ -1,6 +1,6 @@
 # Getting Started
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 This page takes you from an empty Android app to a bot that finds an image on screen and taps it. It covers every piece the host app has to provide, because the library ships its services as classes but does **not** declare them in its own manifest.
 
@@ -40,7 +40,7 @@ dependencies {
 }
 ```
 
-Replace `<tag>` with a release tag such as `2.8.1` or a commit hash. Every dependency below is exposed with `api`, so your app can use these libraries directly without declaring them again:
+Replace `<tag>` with a release tag such as `2.8.2` or a commit hash. Every dependency below is exposed with `api`, so your app can use these libraries directly without declaring them again:
 
 | Library | Version | Used for |
 |---|---|---|
@@ -282,7 +282,7 @@ class MyBot(context: Context) {
 
 ## 9. Stopping
 
-A run ends in one of these ways. The first four go through [[BotService]]'s cleanup, which saves the log and updates the notification.
+A run ends in any of these ways. All of them go through [[BotService]]'s cleanup, which saves the log. The notification is updated, or removed when the services stop.
 
 | Trigger | What happens |
 |---|---|
@@ -290,19 +290,18 @@ A run ends in one of these ways. The first four go through [[BotService]]'s clea
 | User taps the floating button again | The bot thread is interrupted. |
 | Screen turns off | [[ScreenStateReceiver]] disables gestures and interrupts the bot thread. |
 | User drags the button onto the X target | The run is interrupted and every service is shut down. |
-| Notification Stop button | [[StopServiceReceiver]] stops [[MediaProjectionService]]. **An active run is not interrupted** and the floating button stays. |
-| Your app sends `MediaProjectionService.getStopIntent(context)` | MediaProjection stops, which stops [[BotService]]. **An active run is not interrupted** by this alone. |
+| Notification Stop button | [[StopServiceReceiver]] stops [[MediaProjectionService]], which releases the projection and stops [[BotService]]. The run is interrupted and every service shuts down. |
+| Your app sends `MediaProjectionService.getStopIntent(context)` | MediaProjection stops, which stops [[BotService]]. The run is interrupted and every service shuts down. |
 
-To stop everything from your own UI, end the run first, then stop the services:
+To stop everything from your own UI, send the STOP intent. It also ends a run in progress:
 
 ```kotlin
-if (BotService.isRunning) {
-    MyAccessibilityService.disableGestures()
-    BotService.interruptBotThread()
-}
 EventBus.getDefault().unregister(entryPoint)
 startService(MediaProjectionService.getStopIntent(this))
 ```
+
+> [!NOTE]
+> Before v2.8.2, stopping the services did not end a run in progress. On older versions, call `MyAccessibilityService.disableGestures()` and then `BotService.interruptBotThread()` before sending the STOP intent.
 
 Your bot code must cooperate with interruption. [[ImageUtils]] matching throws `InterruptedException` once the run is stopped, and [[MyAccessibilityService]] gestures throw it when the thread is interrupted. After the screen turns off, though, gestures are disabled first and just return `false`. Call `MyAccessibilityService.checkInterruption()` in your loops, and let `InterruptedException` propagate rather than swallowing it.
 

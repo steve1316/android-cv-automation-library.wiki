@@ -1,6 +1,6 @@
 # MediaProjectionService
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.MediaProjectionService`
 
@@ -80,7 +80,7 @@ Both capture methods read from the same `ImageReader`. `acquireLatestImage()` re
 | `saveImage` | `Boolean` | `false` | Write the result to `filesDir/temp/source.png` |
 | `isException` | `Boolean` | `false` | Write to `filesDir/temp/exception.png` instead |
 
-**Returns:** `Bitmap?` - the latest full-screen frame, or the cached one if no new frame arrived. `null` if there is no new frame and no full screenshot is cached (also the case right after the projection stopped).
+**Returns:** `Bitmap?` - the latest full-screen frame, or the cached one if no new frame arrived. `null` once the projection has stopped (since v2.8.2), or if there is no new frame and no full screenshot is cached.
 
 > [!WARNING]
 > - The returned `Bitmap` **is the cache**. Do not `recycle()` it or draw on it, or later calls will return a broken image.
@@ -97,7 +97,7 @@ Crops the raw buffer **before** creating the `Bitmap`, which is much faster than
 | `saveImage` | `Boolean` | `false` | Write the result to `filesDir/temp/source.png` |
 | `isException` | `Boolean` | `false` | Write to `filesDir/temp/exception.png` instead |
 
-**Returns:** `Bitmap?` - a new bitmap of the region. The size is clamped to at least 1x1 and at most the screen, and the corner is clamped so the region stays on screen. When no new frame arrives, the region is cropped from the cached full screenshot. That cache is only filled by `takeScreenshotNow()`, so `captureArea()` returns `null` if no full screenshot has been taken yet and no new frame is available.
+**Returns:** `Bitmap?` - a new bitmap of the region. The size is clamped to at least 1x1 and at most the screen, and the corner is clamped so the region stays on screen. When no new frame arrives, the region is cropped from the cached full screenshot. That cache is only filled by `takeScreenshotNow()`, so `captureArea()` returns `null` if no full screenshot has been taken yet and no new frame is available. Since v2.8.2 it returns `null` once the projection has stopped.
 
 The two methods share frames, so a `captureArea()` call can consume the frame a following `takeScreenshotNow()` would have used. In that case `takeScreenshotNow()` returns the previous cached full screenshot.
 
@@ -138,17 +138,18 @@ The STOP intent posts `MediaProjection.stop()` to the main thread and calls `sto
 
 The same callback runs when Android ends the projection itself, for example when the user stops sharing from the system UI.
 
-> [!NOTE]
-> The notification's Stop action and the overlay dismiss target stop this service with `stopService()`, which skips the explicit `MediaProjection.stop()`. On that path the static `mediaProjection` is never released and `isRunning` stays `true`, so the **next START reuses the old projection** and ignores the new consent result (`startMediaProjection()` only creates one when it is `null`). Send the STOP intent when stopping from your own code, so the full cleanup above runs.
+The notification's Stop action and the overlay dismiss target stop this service with `stopService()` instead of the STOP intent. Since v2.8.2 the service's `onDestroy()` stops the projection too, so those paths run the same `onStop()` cleanup.
 
-> [!WARNING]
-> Neither stop path interrupts a run in progress. [[BotService]] is destroyed without running its cleanup. Interrupt the run first, as shown in [[Getting Started]]. See [how a run stops](Architecture#how-a-run-stops).
+> [!NOTE]
+> Before v2.8.2, `stopService()` skipped that cleanup. The static `mediaProjection` was never released and `isRunning` stayed `true`, so the next START reused the old projection and ignored the new consent result.
+
+Stopping [[BotService]] during a run ends the run: its `onDestroy()` disables gestures, interrupts the bot thread and runs its cleanup (since v2.8.2). See [how a run stops](Architecture#how-a-run-stops).
 
 ## Companion Members
 
 | Member | Type | Description |
 |---|---|---|
-| `isRunning` | `@Volatile Boolean` | Set `true` by a START intent and `false` by any other intent or by `onStop()`. Not cleared by `stopService()`. |
+| `isRunning` | `@Volatile Boolean` | Set `true` by a START intent and `false` by any other intent or by `onStop()`, which every stop path reaches since v2.8.2. |
 | `getStartIntent(context, resultCode, data)` | `Intent` | START intent carrying the consent result |
 | `getStopIntent(context)` | `Intent` | STOP intent |
 | `getScreenCaptureIntent(context)` | `Intent` | The system consent dialog intent. Uses `MediaProjectionConfig.createConfigForDefaultDisplay()` on API 34+. |

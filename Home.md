@@ -1,6 +1,6 @@
 # Automation Library Wiki
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 Welcome to the **Automation Library** wiki - the reference for building and maintaining Android automation apps on top of this framework.
 
@@ -108,7 +108,7 @@ graph TD
 | | |
 |---|---|
 | Package | `com.steve1316.automation_library` |
-| Current version | `2.8.1` (from `app-versionName` in `gradle/libs.versions.toml`) |
+| Current version | `2.8.2` (from `app-versionName` in `gradle/libs.versions.toml`) |
 | minSdk / compileSdk | 24 / 36 |
 | Java / Kotlin | 17 / 2.2.0 |
 | Baseline device for templates and coordinates | 1080x2340 at 450 DPI |

@@ -1,6 +1,6 @@
 # BotService
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.BotService`
 
@@ -89,12 +89,21 @@ Dragging the button onto the X target calls `dismissOverlayButton()`:
 1. Removes all overlay windows.
 2. If a run is active, interrupts it and calls `performCleanUp()`.
 3. Stops [[MediaProjectionService]] with `stopService()`.
-4. After 500 ms, checks that `MediaProjectionService.isRunning` is false and that no notifications remain. If either check fails, it cancels all notifications, asks the service to stop again, and re-checks after another 300 ms. Because `stopService()` never clears `MediaProjectionService.isRunning`, this retry path effectively always runs.
+4. After 500 ms, checks that `MediaProjectionService.isRunning` is false and that no notifications remain. If either check fails, it cancels all notifications, asks the service to stop again, and re-checks after another 300 ms. Since v2.8.2 stopping the service releases the projection, so this check normally passes the first time.
 5. Calls `stopSelf()`.
 
 ### `onDestroy()`
 
-Unregisters from EventBus, removes the overlay windows, and calls `stopService()` on [[MyAccessibilityService]]. It does **not** interrupt the bot thread, reset `isRunning`, or run `performCleanUp()`. When the service is destroyed through the MediaProjection stop path during a run, the bot thread keeps going until its next screenshot or gesture fails, and its `finally` block then posts a notification again. The system binds accessibility services itself, so this does not turn the service off. It stays enabled until the user disables it.
+Unregisters from EventBus and removes the overlay windows. If a run is still active, it ends it the same way [[ScreenStateReceiver]] does:
+
+1. `MyAccessibilityService.disableGestures()`, so no further gesture reaches the screen.
+2. `interruptBotThread()`.
+3. `performCleanUp()`, which clears `isRunning`, finalizes any recording, ends the Discord loop and saves the log.
+
+A destroyed flag keeps that cleanup, and the bot thread's own `finally`, from posting a notification or touching the overlay afterwards, since both are already gone. Finally it calls `stopService()` on [[MyAccessibilityService]]. The system binds accessibility services itself, so this does not turn the service off. It stays enabled until the user disables it.
+
+> [!NOTE]
+> This is how a run is stopped when the services are stopped in the middle of it, for example from the notification's Stop action or the host's STOP intent. Before v2.8.2, `onDestroy()` left the run alone, and the bot thread kept tapping on stale screenshots with nothing left on screen to stop it.
 
 ## Exception Handling
 

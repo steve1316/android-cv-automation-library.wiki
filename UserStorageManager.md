@@ -1,6 +1,6 @@
 # UserStorageManager
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.UserStorageManager`
 

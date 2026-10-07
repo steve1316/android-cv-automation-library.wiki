@@ -1,6 +1,6 @@
 # NotificationUtils
 
-> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
+> Applies to library **v2.8.2**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.NotificationUtils`
 
@@ -18,10 +18,10 @@
 | Property | Value |
 |---|---|
 | Notification ID | `1` (every update replaces the same notification) |
-| Channel ID | `"STATUS"` |
-| Channel name | `R.string.app_name` |
+| Channel ID | `"STATUS"` while the banner shows, then `"STATUS_QUIET"` (since v2.8.2, see [Banner Duration](#banner-duration)) |
+| Channel name | `R.string.app_name`, and `<app name> (quiet)` for `STATUS_QUIET` |
 | Channel description | "Displays status of `<app name>`, whether it is running or not." |
-| Importance / priority | `IMPORTANCE_HIGH` |
+| Importance / priority | `IMPORTANCE_HIGH` on `STATUS`, `IMPORTANCE_LOW` on `STATUS_QUIET` |
 | Category | `CATEGORY_SERVICE` |
 | Ongoing | `true` (cannot be swiped away) |
 | Small icon | `R.drawable.ic_baseline_control_camera_24` |
@@ -29,6 +29,22 @@
 | Action button (API 26+) | Label `R.string.accessibility_service_action` ("Stop"), broadcasts to [[StopServiceReceiver]] |
 
 The icon, channel name and button label are resources, so your app can override them by defining resources with the same names.
+
+## Banner Duration
+
+Every post and update goes through `postWithShortBanner()` (since v2.8.2):
+
+1. The notification is posted on the high-importance `STATUS` channel, so it alerts and shows a heads-up banner.
+2. After `BANNER_DURATION_MS` (1 second) the same notification is re-posted on the low-importance `STATUS_QUIET` channel. A notification that no longer qualifies for a banner is taken out of the banner, but it stays in the shade with its Stop action and its foreground-service flags.
+3. A newer post cancels the pending re-post, and nothing is re-posted if the notification was cancelled in the meantime, so a stopped service cannot bring it back.
+
+Apps cannot set the banner duration directly. Android also keeps a banner on screen for a minimum time (2 seconds in stock Android), so in practice the banner closes after about 2 seconds instead of the system default. On the emulator it went from about 6 seconds to about 2.
+
+| Side effect | Details |
+|---|---|
+| Two channels | Users see `<app name>` and `<app name> (quiet)` in the app's notification settings. |
+| Silent section | Once on `STATUS_QUIET`, Android 12 lists the notification in the shade's "Silent" section. |
+| Android 7.x | There are no channels, so the system's normal banner is kept. |
 
 ## Methods
 
@@ -66,7 +82,7 @@ NotificationUtils.updateNotification(context, activityClass, true, "Collecting d
 
 ### `cancelAllNotifications(context)`
 
-Cancels **all** of the app's notifications, not just the status one, and logs what remains. Used when [[MediaProjectionService]]'s projection stops. ([[BotService]]'s dismissal check calls `NotificationManager.cancelAll()` directly.)
+Cancels **all** of the app's notifications, not just the status one, and logs what remains. It also drops a pending banner re-post, so the notification cannot come back. Used when [[MediaProjectionService]]'s projection stops. ([[BotService]]'s dismissal check calls `NotificationManager.cancelAll()` directly.)
 
 ## Messages Posted by the Library
 
