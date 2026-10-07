@@ -1,106 +1,149 @@
 # EventBus Events
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.events.*`
 
 **Source:**
-- [`JSEvent.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/events/JSEvent.kt)
 - [`StartEvent.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/events/StartEvent.kt)
+- [`JSEvent.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/events/JSEvent.kt)
 - [`ExceptionEvent.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/events/ExceptionEvent.kt)
 
 ---
 
 ## Overview
 
-The framework uses [EventBus](https://github.com/greenrobot/EventBus) (v3.3.1) for decoupled communication between library components and the host app. Three event classes are defined.
+The library and the host app talk through [greenrobot EventBus](https://github.com/greenrobot/EventBus) 3.3.1 on the default bus (`EventBus.getDefault()`). There are three event classes:
 
-## Event Classes
+| Event | Direction | Purpose |
+|---|---|---|
+| `StartEvent` | Library -> host | "The user tapped start. Run your bot now." |
+| `JSEvent` | Library -> host | Log lines and service status for your UI |
+| `ExceptionEvent` | Host or library -> [[BotService]] | Report an error so the run ends with an error notification |
 
-### JSEvent
-
-Sends messages from the library to the host app's JavaScript/React Native frontend.
-
-```kotlin
-class JSEvent(
-    val eventName: String,
-    val message: String,
-    val isInternal: Boolean = false
-)
+```mermaid
+graph LR
+    BS[BotService] -- "StartEvent (sticky)" --> ENTRY[Your entry point]
+    ML[MessageLog] -- JSEvent --> UI[Your UI / JS bridge]
+    BS -- JSEvent --> UI
+    MPS[MediaProjectionService] -- JSEvent --> UI
+    GEH[GlobalExceptionHandler] -- ExceptionEvent --> BS
+    ENTRY -- "ExceptionEvent" --> BS
 ```
 
-| eventName | message | Posted by | Purpose |
-|---|---|---|---|
-| `"MessageLog"` | Log text | [[MessageLog]] | Real-time log display |
-| `"BotService"` | `"Running"` | [[BotService]] | Bot started notification |
-| `"MediaProjectionService"` | `"Not Running"` | [[MediaProjectionService]] | Service stopped notification |
-
-### StartEvent
-
-Signals the host app to begin automation. Posted as a **sticky event** by [[BotService]].
+## StartEvent
 
 ```kotlin
 class StartEvent(val message: String)
 ```
 
-> [!IMPORTANT]
-> `StartEvent` is posted with `postSticky()`, meaning late subscribers will still receive the last posted event. This ensures your module receives the start signal even if it registers slightly after `BotService` posts it.
-
+Posted by [[BotService]] with `postSticky(StartEvent("Entry Point ON"))` from the bot thread when the user taps start. Your subscriber **is** the run.
 
 ```kotlin
-@Subscribe(sticky = true, threadMode = ThreadMode.BACKGROUND)
+@Subscribe
 fun onStartEvent(event: StartEvent) {
-    if (event.message == "Entry Point ON") {
-        // Start your automation logic here
-        myBot.run()
+    if (event.message != "Entry Point ON") return
+    try {
+        MyBot(context).run()
+    } catch (e: InterruptedException) {
+        // Stopped by the user or by the screen turning off.
+    } catch (e: Exception) {
+        EventBus.getDefault().post(ExceptionEvent(e))
     }
 }
 ```
 
+> [!WARNING]
+> **Rules for the `StartEvent` subscriber**
+>
+> 1. **Keep the default `ThreadMode.POSTING`** (`ThreadMode.BACKGROUND` behaves the same here, because the poster is already a background thread). The handler must run on the bot thread and must not return until the run is over. As soon as it returns, [[BotService]] runs its cleanup and sets `isRunning = false`, which makes template matching and `getInstance()` fail. `ThreadMode.ASYNC` and `ThreadMode.MAIN` break this.
+> 2. **If you start your own thread, `join()` it** and forward an interrupt to it, as in the example below. Otherwise the run ends the moment you start the thread.
+> 3. **Do not use `sticky = true`.** The event is posted sticky and is never removed. A sticky subscriber receives the last `StartEvent` again every time it registers, which starts a run the user did not ask for. If you really need a sticky subscriber, call `EventBus.getDefault().removeStickyEvent(StartEvent::class.java)` at the start of your handler.
+> 4. **Catch everything.** EventBus catches exceptions thrown by subscribers, logs them, and posts a `SubscriberExceptionEvent`. They never reach [[BotService]] or [[GlobalExceptionHandler]]. Post an `ExceptionEvent` to get the error notification, the Discord report and the error in the run log.
 
-### ExceptionEvent
+Running the bot on its own thread, for example to give it a bigger stack, while keeping the rules:
 
-Routes uncaught exceptions from [[GlobalExceptionHandler]] to [[BotService]] for graceful handling.
+```kotlin
+@Subscribe
+fun onStartEvent(event: StartEvent) {
+    if (event.message != "Entry Point ON") return
+
+    val worker = Thread {
+        try {
+            MyBot(context).run()
+        } catch (_: InterruptedException) {
+        } catch (e: Exception) {
+            EventBus.getDefault().post(ExceptionEvent(e))
+        }
+    }
+    worker.start()
+
+    try {
+        worker.join()
+    } catch (e: InterruptedException) {
+        // BotService interrupted the bot thread. Pass it on and wait for the worker to finish.
+        worker.interrupt()
+        try { worker.join() } catch (_: InterruptedException) {}
+    }
+}
+```
+
+## JSEvent
+
+```kotlin
+class JSEvent(val eventName: String, val message: String, val isInternal: Boolean = false)
+```
+
+Named for its original use, forwarding messages to a React Native frontend, but any UI can subscribe.
+
+| `eventName` | `message` | Posted by | When |
+|---|---|---|---|
+| `"MessageLog"` | One formatted log line | [[MessageLog]] | Every saved log line, including the final "Now saving Message Log..." line |
+| `"BotService"` | `"Running"` | [[BotService]] | Start of every run, before `StartEvent`. Use it to clear the log view. |
+| `"MediaProjectionService"` | `"Not Running"` | [[MediaProjectionService]] | When the projection has stopped and cleanup finished |
+
+`isInternal` is `true` for `MessageLog` lines posted while `MessageLog.disableOutput` is on. Skip those in your UI if you only want the user-facing stream:
+
+```kotlin
+@Subscribe
+fun onJSEvent(event: JSEvent) {
+    if (!event.isInternal) sendToFrontend(event.eventName, event.message)
+}
+```
+
+The default `ThreadMode.POSTING` delivers `JSEvent`s on whichever thread logged the line, usually the bot thread. Use `ThreadMode.MAIN` if your handler touches views.
+
+## ExceptionEvent
 
 ```kotlin
 class ExceptionEvent(val exception: Throwable)
 ```
 
-> [!NOTE]
-> `InterruptedException` is treated specially — `BotService` interprets it as a manual stop and shows a success notification.
+Handled by `BotService.onExceptionEvent()`, on the posting thread:
 
-> [!TIP]
-> You can post this event yourself for graceful error handling:
-> ```kotlin
-> EventBus.getDefault().post(ExceptionEvent(myException))
-> ```
+| `exception` | Result |
+|---|---|
+| `InterruptedException` | Notification set to "Completed successfully with no errors.". Nothing else. |
+| Anything else | Exception notification, stack trace to [[MessageLog]] and [[DiscordUtils]], then cleanup. See [BotService exception handling](BotService#exception-handling). |
 
-## Event Flow Diagram
-
-```mermaid
-graph TD
-    subgraph Library Events
-        A[BotService] -- "StartEvent (sticky)" --> B[Your Module]
-        C[MessageLog] -- "JSEvent" --> D[Your Frontend]
-        A -- "JSEvent" --> D
-        E[MediaProjectionService] -- "JSEvent" --> D
-    end
-
-    subgraph Error Handling
-        F[GlobalExceptionHandler] -- "ExceptionEvent" --> A
-        B -- "ExceptionEvent (optional)" --> A
-    end
-```
-
-## EventBus Registration
-
-> [!IMPORTANT]
-> Components that use EventBus must register/unregister in their lifecycle:
+Posted automatically by [[GlobalExceptionHandler]] for uncaught exceptions. Post it yourself for exceptions caught in your entry point:
 
 ```kotlin
-// In onCreate/onServiceConnected:
-EventBus.getDefault().register(this)
+EventBus.getDefault().post(ExceptionEvent(e))
+```
 
-// In onDestroy:
+## Registering Subscribers
+
+```kotlin
+// When starting the services (before the user can tap start).
+if (!EventBus.getDefault().isRegistered(this)) EventBus.getDefault().register(this)
+
+// When stopping them, or in onDestroy().
 EventBus.getDefault().unregister(this)
 ```
+
+A class must have at least one `@Subscribe` method to be registered. Registering an already registered object throws, so check `isRegistered()` first or unregister before registering again.
+
+## R8 / ProGuard
+
+The library ships no consumer ProGuard rules. EventBus finds `@Subscribe` methods by reflection, so if you minify your app, make sure your subscriber methods are kept. EventBus 3.3 bundles its own rules for this. If subscribers stop firing only in release builds, check that your shrinker kept them.

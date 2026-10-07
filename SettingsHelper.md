@@ -1,6 +1,6 @@
 # SettingsHelper
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.SettingsHelper`
 
@@ -11,56 +11,66 @@
 
 ## Overview
 
-`SettingsHelper` is a convenience singleton providing type-safe, centralized access to settings stored in the SQLite database via [[SQLiteSettingsManager]]. It wraps every database call in a try/catch, returning a default value on failure.
+`SettingsHelper` is the safe way to read settings from the shared SQLite database (see [[SQLiteSettingsManager]]). Every getter takes a default and returns it when the database, the row, or the parse fails, so a missing setting never crashes a run.
 
-> [!NOTE]
-> `SettingsHelper` is initialized automatically by `BotService.onCreate()`. If not initialized, all getters return their default values — your app will never crash due to a missing setting.
+The library reads all of its configurable settings through this object. Only the overlay button position and the storage folder are kept elsewhere, in their own `SharedPreferences`. If your app never creates the database, every library setting simply uses its default.
 
 ## Initialization
 
 ```kotlin
-SettingsHelper.initialize(myContext)
+SettingsHelper.initialize(context)
 ```
 
-## Type-Safe Getters
+[[BotService]] calls this in `onCreate()`. Call it yourself if you need settings before the services start, for example in your activity. Every call creates a **new** [[SQLiteSettingsManager]] and replaces the previous one. Use `isAvailable()` to avoid re-initializing:
 
-All getters follow the pattern: `(category, key, defaultValue) -> value`
+```kotlin
+if (!SettingsHelper.isAvailable()) SettingsHelper.initialize(context)
+```
 
-| Method | Return Type | Default |
-|---|---|---|
-| `getBooleanSetting(category, key, defaultValue?)` | `Boolean` | `false` |
-| `getIntSetting(category, key, defaultValue?)` | `Int` | `0` |
-| `getFloatSetting(category, key, defaultValue?)` | `Float` | `0.0f` |
-| `getDoubleSetting(category, key, defaultValue?)` | `Double` | `0.0` |
-| `getStringSetting(category, key, defaultValue?)` | `String` | `""` |
-| `getStringArraySetting(category, key, defaultValue?)` | `List<String>` | `emptyList()` |
+Before `initialize()` has been called, every getter returns its default.
+
+## Getters
+
+All getters have the shape `(category: String, key: String, defaultValue) -> value`.
+
+| Method | Return type | Default `defaultValue` | Parsing of the stored text |
+|---|---|---|---|
+| `getBooleanSetting` | `Boolean` | `false` | `"true"` (any case) is `true`, anything else `false` |
+| `getIntSetting` | `Int` | `0` | `String.toInt()` |
+| `getFloatSetting` | `Float` | `0.0f` | Parsed as `Double`, then converted |
+| `getDoubleSetting` | `Double` | `0.0` | `String.toDouble()` |
+| `getStringSetting` | `String` | `""` | Raw value |
+| `getStringArraySetting` | `List<String>` | `emptyList()` | A JSON array such as `["a","b"]` |
+
+When a getter falls back to the default it logs `Setting not found: <category>.<key>. Using default: <value>` at error level. Seeing these lines in Logcat for settings you never defined is normal.
 
 ### `isAvailable()`
 
-Returns `true` if the database is initialized, open, and writable.
+Returns `true` if `initialize()` has been called and the database can be opened for writing.
 
-## Settings Used by the Library
+## Settings the Library Reads
 
-> [!IMPORTANT]
-> The library reads these settings internally. Make sure they exist in your database if you want to use the corresponding features.
-
-| Category | Key | Type | Default | Used By |
+| Category | Key | Type | Default | Read by |
 |---|---|---|---|---|
+| `debug` | `enableDebugMode` | Boolean | `false` | [[BotService]] -> `MessageLog.debugMode` |
+| `debug` | `enableScreenRecording` | Boolean | `false` | [[SharedData]] / [[BotService]] |
+| `debug` | `recordingBitRate` | Int | `6` (Mbps) | [[SharedData]] |
+| `debug` | `recordingFrameRate` | Int | `30` | [[SharedData]] |
+| `debug` | `recordingResolutionScale` | Float | `1.0` | [[SharedData]] |
 | `discord` | `enableDiscordNotifications` | Boolean | `false` | [[BotService]] |
 | `discord` | `discordToken` | String | `""` | [[DiscordUtils]] |
 | `discord` | `discordUserID` | String | `""` | [[DiscordUtils]] |
-| `debug` | `enableDebugMode` | Boolean | `false` | [[BotService]], [[MessageLog]] |
-| `debug` | `enableScreenRecording` | Boolean | `false` | [[SharedData]] |
-| `debug` | `recordingBitRate` | Int | `6` | [[SharedData]] |
-| `debug` | `recordingFrameRate` | Int | `30` | [[SharedData]] |
-| `debug` | `recordingResolutionScale` | Float | `1.0` | [[SharedData]] |
-| `misc` | `overlayButtonSizeDP` | Float | 40/50 | [[SharedData]] |
-| `misc` | `overlayDismissButtonSizeDP` | Float | 50/72 | [[SharedData]] |
+| `misc` | `overlayButtonSizeDP` | Float | 40 or 50 by DPI | [[SharedData]] |
+| `misc` | `overlayDismissButtonSizeDP` | Float | 50 or 72 by DPI | [[SharedData]] |
 
-## Usage Example
+Your own settings can use any category and key.
+
+## Example
 
 ```kotlin
 val maxRetries = SettingsHelper.getIntSetting("automation", "maxRetries", 3)
 val targetName = SettingsHelper.getStringSetting("automation", "targetName", "default")
-val enabledItems = SettingsHelper.getStringArraySetting("automation", "enabledItems", emptyList())
+val enabledItems = SettingsHelper.getStringArraySetting("automation", "enabledItems")
 ```
+
+Each call runs a database query, so read a setting once into a local value instead of inside a tight loop.

@@ -1,85 +1,88 @@
 # SQLiteSettingsManager
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.SQLiteSettingsManager`
 
-**Type:** Class extending `SQLiteOpenHelper`
+**Type:** `class SQLiteSettingsManager(context: Context) : SQLiteOpenHelper`
 **Source:** [`SQLiteSettingsManager.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/utils/SQLiteSettingsManager.kt)
 
 ---
 
 ## Overview
 
-`SQLiteSettingsManager` provides direct SQLite database access for reading and writing settings. It is designed to share a database with a React Native (or other JS-based) frontend.
+`SQLiteSettingsManager` reads settings from a SQLite database that the app's frontend (typically React Native with `expo-sqlite`) writes. It is **read-only** from the library's point of view: there are no setter methods. The frontend owns the data, and the Kotlin side reads it at the start of a run.
 
 > [!TIP]
-> In most cases, use [[SettingsHelper]] instead — it wraps this class with error handling and default values.
+> Use [[SettingsHelper]] in application code. It wraps this class, catches every exception, and returns defaults.
 
-## Database Schema
+## Database Location
 
-**Database file:** `<internal-files-dir>/SQLite/settings.db`
+```
+<filesDir>/SQLite/settings.db
+```
 
-### `settings` Table
+This is the path `expo-sqlite` uses for `SQLite.openDatabaseAsync("settings.db")`, so both sides open the same file without any extra configuration. The `SQLite/` directory is created if it does not exist.
 
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `id` | INTEGER | PRIMARY KEY AUTOINCREMENT | Auto-incrementing row ID |
-| `category` | TEXT | NOT NULL | Settings category (e.g., "discord", "debug") |
-| `key` | TEXT | NOT NULL | Setting key within the category |
-| `value` | TEXT | NOT NULL | Setting value (stored as text, parsed on read) |
-| `updated_at` | DATETIME | DEFAULT CURRENT_TIMESTAMP | Last update timestamp |
+## Schema
 
-**Unique constraint:** `(category, key)` — each setting is uniquely identified by its category and key.
+```sql
+CREATE TABLE IF NOT EXISTS settings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL,
+    `key` TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(category, `key`)
+);
+CREATE INDEX IF NOT EXISTS idx_settings_category_key ON settings(category, `key`);
+```
 
-**Index:** `idx_settings_category_key` on `(category, key)` for fast lookups.
+Every value is stored as text. Store booleans as `true` / `false`, numbers as their decimal text, and string arrays as JSON (`["a","b"]`).
+
+`onCreate()` uses `CREATE TABLE IF NOT EXISTS`, so a table the frontend already created is left untouched. Whichever side creates the table first, it must have the columns above.
+
+## Writing From the Frontend
+
+```ts
+import * as SQLite from "expo-sqlite"
+
+const db = await SQLite.openDatabaseAsync("settings.db")
+await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS settings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(category, key)
+    )
+`)
+
+const serialize = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value))
+await db.runAsync("INSERT OR REPLACE INTO settings (category, key, value) VALUES (?, ?, ?)", ["debug", "enableDebugMode", serialize(true)])
+```
+
+Write settings before the user taps start. The library reads most of its settings once per run.
 
 ## Methods
 
-### `loadSetting(category, key)`
-
-Core read method. Returns `String?` — the raw value, or `null` if not found.
-
-### Type-Safe Getters
-
-| Method | Return Type | On Failure |
+| Method | Returns | On a missing row or bad value |
 |---|---|---|
-| `getBooleanSetting(category, key)` | `Boolean` | Throws `RuntimeException` |
+| `loadSetting(category, key)` | `String?` | Returns `null` and logs an error |
+| `getBooleanSetting(category, key)` | `Boolean` | Throws `RuntimeException` if missing. Any text other than `true` reads as `false`. |
 | `getIntSetting(category, key)` | `Int` | Throws `RuntimeException` |
 | `getDoubleSetting(category, key)` | `Double` | Throws `RuntimeException` |
 | `getStringSetting(category, key)` | `String` | Throws `RuntimeException` |
 | `getStringArraySetting(category, key)` | `List<String>` | Throws `RuntimeException` |
+| `isAvailable()` | `Boolean` | `true` if the database opens and is writable. Closes the connection it opened. |
+| `getInstance(context)` (companion) | `SQLiteSettingsManager` | Thread-safe singleton on the application context. [[SettingsHelper]] does not use it. |
+
+For queries the helpers do not cover, use `readableDatabase` / `writableDatabase` inherited from `SQLiteOpenHelper`.
+
+## Versioning
+
+`DATABASE_VERSION` is `1`. `onUpgrade()` drops and recreates the `settings` table, so **raising the version deletes every stored setting**. Add a real migration in `onUpgrade()` before you ever change the version.
 
 > [!WARNING]
-> Unlike [[SettingsHelper]], these methods **throw exceptions** on missing/invalid settings. Use `SettingsHelper` for safe access with defaults.
-
-### `isAvailable()`
-
-Returns `true` if the database file exists and is open and writable.
-
-### `getInstance(context)`
-
-Thread-safe singleton factory method.
-
-## Migration Strategy
-
-> [!CAUTION]
-> Currently uses a **destructive migration** — when `DATABASE_VERSION` is incremented, the existing table is dropped and recreated. All settings are lost on version upgrade. Consider implementing incremental migrations for production apps.
-
-
-The JS frontend can write to the same database using a SQLite plugin:
-
-```javascript
-const db = SQLite.openDatabase({
-    name: 'settings.db',
-    location: 'default'
-});
-
-db.transaction(tx => {
-    tx.executeSql(
-        'INSERT OR REPLACE INTO settings (category, key, value) VALUES (?, ?, ?)',
-        ['automation', 'maxRetries', '5']
-    );
-});
-```
-
+> The version is stored in the database's `PRAGMA user_version`, which the frontend shares. If the frontend sets `user_version` above 1 (a common migration pattern in `expo-sqlite` apps), `SQLiteOpenHelper` treats it as a downgrade and its default `onDowngrade()` throws. `loadSetting()` catches that and returns `null`, so **every setting silently falls back to its default**. Keep `user_version` at 0 or 1 on the frontend, or override `onDowngrade()` here.

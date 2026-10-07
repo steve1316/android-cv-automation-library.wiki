@@ -1,6 +1,6 @@
 # TextUtils
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.TextUtils`
 
@@ -11,57 +11,61 @@
 
 ## Overview
 
-`TextUtils` provides fuzzy string matching using the [Jaro-Winkler similarity](https://en.wikipedia.org/wiki/Jaro%E2%80%93Winkler_distance) algorithm. Scores range from 0.0 (completely different) to 1.0 (identical), with a bias toward strings sharing a common prefix.
+OCR output is rarely perfect: `l` reads as `1`, `O` as `0`, letters go missing. `TextUtils` uses [Jaro-Winkler similarity](https://en.wikipedia.org/wiki/Jaro%E2%80%93Winkler_distance) (from the `string-similarity` library) to match noisy text against known strings. Scores go from 0.0 (nothing in common) to 1.0 (identical), and strings that share a prefix score higher.
 
-> [!TIP]
-> This is especially useful for matching OCR output, which often contains small errors (e.g., "l" vs "1", "O" vs "0").
+## `matchStringInList(query, choices, threshold?)`
 
-## Methods
-
-### `findMostSimilarSubstring(query, source, threshold?)`
-
-Searches for the substring within `query` that is most similar to `source`.
+Finds the entry in `choices` that is most similar to `query`. This is the one you want most of the time, for example to map OCR output to a known item name.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `query` | `String` | — | The string to search within |
-| `source` | `String` | — | The target string to match against |
-| `threshold` | `Double` | `0.8` | Minimum similarity score (0.0–1.0) |
+| `query` | `String` | - | The noisy text, e.g. OCR output |
+| `choices` | `List<String>` | - | Known valid strings |
+| `threshold` | `Double` | `0.8` | Minimum score to accept |
 
-**Returns:** `String?` — the best matching substring, or `null` if nothing meets the threshold.
-
-**Algorithm:**
-1. Checks for exact substring match first (fast path).
-2. Generates all substrings of `query` within ±2 characters of `source` length.
-3. Returns the substring with the highest Jaro-Winkler score above threshold.
-
-### `matchStringInList(query, choices, threshold?)`
-
-Finds the string in `choices` most similar to `query`.
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `query` | `String` | — | The string to match |
-| `choices` | `List<String>` | — | Candidate strings |
-| `threshold` | `Double` | `0.8` | Minimum similarity score |
-
-**Returns:** `String?` — the best match, or `null` if nothing meets the threshold.
-
+**Returns:** `String?` - `query` itself if it is in `choices`, otherwise the best-scoring choice if its score is at least `threshold`, otherwise `null`.
 
 ```kotlin
-val ocrResult = "Atack"  // OCR misread "Attack"
-val validActions = listOf("Attack", "Defend", "Heal", "Flee")
-
-val match = TextUtils.matchStringInList(ocrResult, validActions)
-// match = "Attack" (high Jaro-Winkler similarity)
+val ocrResult = "Atack"
+val match = TextUtils.matchStringInList(ocrResult, listOf("Attack", "Defend", "Heal", "Flee"))
+// match == "Attack"
 ```
 
+## `findMostSimilarSubstring(query, source, threshold?)`
 
-## Threshold Guidelines
+Finds the part of `query` that best matches `source`, for example the item name inside a longer OCR line.
 
-| Threshold | Use Case |
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `query` | `String` | - | The longer text to search through |
+| `source` | `String` | - | The text you are looking for |
+| `threshold` | `Double` | `0.8` | Minimum score to accept |
+
+**Returns:** `String?` - a substring of `query`, or `null` if no substring reaches `threshold`.
+
+How it works:
+
+1. If `query` occurs inside `source`, `query` is returned immediately.
+2. Otherwise every substring of `query` whose length is within 2 characters of `source`'s length is scored against `source`.
+3. The highest-scoring substring at or above `threshold` is returned.
+
+```kotlin
+val line = "Reward: Gold Coln x3"
+val found = TextUtils.findMostSimilarSubstring(line, "Gold Coin")
+// found != null, so the line mentions something very close to "Gold Coin".
+```
+
+> [!NOTE]
+> - Treat the result as "is it in there?", not as an exact cut-out. Jaro-Winkler rewards a shared prefix, so a slightly shorter substring can beat the full word. In the example above, a shorter cut such as `"Gold Co"` can win over `"Gold Coln"`.
+> - Step 2 checks every substring, so the cost grows with the square of `query`'s length. That is fine for an OCR line, but avoid it on long paragraphs inside tight loops.
+
+## Choosing a Threshold
+
+| Threshold | Use case |
 |---|---|
-| `0.9–1.0` | Very strict — only near-perfect matches |
-| `0.8` (default) | Good balance for OCR correction |
-| `0.6–0.7` | Loose matching — allows more variation |
-| `< 0.6` | Not recommended — high false positive rate |
+| 0.9 to 1.0 | Strict, only near-perfect matches |
+| 0.8 (default) | Good balance for OCR correction |
+| 0.6 to 0.7 | Loose. Use only when the choices are very different from each other. |
+| Below 0.6 | Not recommended. Unrelated strings start to match. |
+
+Short strings score high easily, so for one- or two-character choices prefer an exact comparison.

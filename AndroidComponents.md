@@ -1,6 +1,6 @@
 # AndroidComponents
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.AndroidComponents`
 
@@ -11,33 +11,38 @@
 
 ## Overview
 
-`AndroidComponents` holds custom implementations of standard Android UI elements. Currently provides a single method for showing a Toast with a custom duration.
+`AndroidComponents` holds small custom versions of standard Android UI elements. It currently has one method.
 
-## Methods
+## `showCustomToast(context, text, durationMs)`
 
-### `showCustomToast(context, text, durationMs)`
-
-Displays a Toast message for a precise custom duration in milliseconds.
+Shows a `Toast` and cancels it after `durationMs` milliseconds.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `context` | `Context` | The Context to use |
-| `text` | `CharSequence` | The text to display |
-| `durationMs` | `Long` | Duration in milliseconds before dismissal |
+| `context` | `Context` | Any context |
+| `text` | `CharSequence` | Text to show |
+| `durationMs` | `Long` | Time until the toast is cancelled |
 
-> [!TIP]
-> Android's built-in Toast only supports `LENGTH_SHORT` (~2s) and `LENGTH_LONG` (~3.5s). This method gives you precise control — e.g., a brief 1-second (1000ms) notification.
+How it works: the toast is created with `Toast.LENGTH_SHORT` and shown, and a main-looper `Handler` calls `cancel()` after `durationMs`.
 
-**How it works:**
-1. Creates a standard `Toast` with `LENGTH_SHORT`.
-2. Calls `toast.show()` immediately.
-3. Schedules `toast.cancel()` via `Handler.postDelayed()` after `durationMs`.
+> [!NOTE]
+> This can only make a toast **shorter**. `LENGTH_SHORT` lasts about 2 seconds, and cancelling later than that has no visible effect. Use it for quick confirmations like the library's own 1 second toasts.
 
-## Where It's Used
+Call it from the main thread. `Toast.makeText()` needs a `Looper` on the calling thread.
 
-| Component | Message | Duration |
-|---|---|---|
-| [[BotService]] | "BotService for [app] is now running." | 1000ms |
-| [[MyAccessibilityService]] | "Accessibility Service for [app] is now running/stopped." | 1000ms |
-| [[MediaProjectionService]] | "MediaProjection Service is now running/stopped." | 1000ms |
-| [[MediaProjectionService]] | "Failed to perform cleanup after device rotation." | 1000ms |
+```kotlin
+AndroidComponents.showCustomToast(context, "Saved.", 1000)
+```
+
+## Where the Library Uses It
+
+All with a 1000 ms duration:
+
+| Component | Message |
+|---|---|
+| [[BotService]] | "BotService for `<app>` is now running." |
+| [[MyAccessibilityService]] | "Accessibility Service for `<app>` is now running." / "... is now stopped." |
+| [[MediaProjectionService]] | "MediaProjection Service is now running." / "MediaProjection Service has stopped." |
+| [[MediaProjectionService]] | "Failed to perform cleanup and recreating the VirtualDisplay after device rotation." |
+
+`<app>` is the `app_name` string resource, so override it in your app to show your app's name.

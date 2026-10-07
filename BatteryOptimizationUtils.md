@@ -1,6 +1,6 @@
 # BatteryOptimizationUtils
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.BatteryOptimizationUtils`
 
@@ -11,51 +11,42 @@
 
 ## Overview
 
-`BatteryOptimizationUtils` manages Android's battery optimization settings to ensure the automation bot can run reliably in the background.
+Runs can last hours with the app in the background. With battery optimization on, Android may defer work in Doze, restrict network access in App Standby, or kill long-running services, and any of these can end a run early. `BatteryOptimizationUtils` checks whether the app is exempt and asks the user to exempt it.
 
-> [!WARNING]
-> When battery optimization is **enabled** for your app, Android may pause background work (Doze), restrict network access (App Standby), or kill long-running services. All of these would interrupt a running bot.
+[[MediaProjectionService]] logs a warning every time it starts while the app is not exempt.
+
+## Manifest
+
+```xml
+<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+```
+
+Without it, `requestIgnoreBatteryOptimizations()` cannot open the system dialog.
 
 ## Methods
 
-### `isIgnoringBatteryOptimizations(context)`
+| Method | Returns | Description |
+|---|---|---|
+| `isIgnoringBatteryOptimizations(context)` | `Boolean` | `true` if the app is already exempt |
+| `requestIgnoreBatteryOptimizations(context)` | - | Opens the system dialog that asks the user to exempt this app |
+| `openBatteryOptimizationSettings(context)` | - | Opens the general list of apps and their battery settings. A fallback for devices where the direct dialog does not work. |
+| `checkAndRequestBatteryOptimization(context)` | `Boolean` | Returns `true` if already exempt. Otherwise opens the request dialog and returns `false`. |
 
-Returns `true` if the app is exempt from battery optimization (good), `false` if active (may cause issues).
+All intents are started with `FLAG_ACTIVITY_NEW_TASK`, so any context works.
 
-### `requestIgnoreBatteryOptimizations(context)`
-
-Opens the system dialog to exempt this app from battery optimization.
-
-> [!IMPORTANT]
-> Requires the `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` permission in your `AndroidManifest.xml`:
-> ```xml
-> <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-> ```
-
-### `openBatteryOptimizationSettings(context)`
-
-Opens the general battery optimization settings page (lists all apps). Fallback for devices where the direct request doesn't work.
-
-### `checkAndRequestBatteryOptimization(context)`
-
-Convenience method: checks if already exempt, if not opens the request dialog.
-
-**Returns:** `Boolean` — `true` if already exempt, `false` if a request was made.
-
-## Usage in Your Activity
+## Usage
 
 ```kotlin
-class MainActivity : AppCompatActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (!BatteryOptimizationUtils.checkAndRequestBatteryOptimization(this)) {
-            Log.i(TAG, "Requested battery optimization exemption.")
-        }
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    try {
+        BatteryOptimizationUtils.checkAndRequestBatteryOptimization(this)
+    } catch (e: ActivityNotFoundException) {
+        // Some vendor builds do not handle the direct request. Show the full list instead.
+        BatteryOptimizationUtils.openBatteryOptimizationSettings(this)
     }
 }
 ```
 
-## Library Integration
-
 > [!NOTE]
-> [[MediaProjectionService]] automatically checks the battery optimization status on startup and logs a warning if the app is not exempt.
+> Several manufacturers (Xiaomi, Huawei, Samsung and others) add their own background limits on top of Android's. An exemption here does not cover those. Point users to [dontkillmyapp.com](https://dontkillmyapp.com/) for device-specific steps.

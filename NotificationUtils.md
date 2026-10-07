@@ -1,70 +1,84 @@
 # NotificationUtils
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.NotificationUtils`
 
-**Type:** Utility class (companion object)
+**Type:** Class with a companion object (static helpers)
 **Source:** [`NotificationUtils.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/utils/NotificationUtils.kt)
 
 ---
 
 ## Overview
 
-`NotificationUtils` manages the persistent status notification that appears while the automation framework is running. The notification serves as a foreground service requirement, status indicator, and provides a quick-action Stop button.
+`NotificationUtils` builds and updates the single status notification shown while [[MediaProjectionService]] runs. The notification is the foreground service notification, a status line for the current run, a shortcut back into the app, and (on Android 8.0+) a **Stop** button.
 
-## Notification Channel
+## The Notification
 
 | Property | Value |
 |---|---|
+| Notification ID | `1` (every update replaces the same notification) |
 | Channel ID | `"STATUS"` |
-| Channel Name | App name from `R.string.app_name` |
-| Importance | `IMPORTANCE_HIGH` |
-
-> [!NOTE]
-> On **Android O+** (API 26), the notification includes a **Stop** action button that sends a broadcast to [[StopServiceReceiver]], which stops [[MediaProjectionService]].
-
-## Notification Properties
-
-| Property | Value |
-|---|---|
-| ID | `1` (constant) |
-| Icon | `R.drawable.ic_baseline_control_camera_24` |
+| Channel name | `R.string.app_name` |
+| Channel description | "Displays status of `<app name>`, whether it is running or not." |
+| Importance / priority | `IMPORTANCE_HIGH` |
 | Category | `CATEGORY_SERVICE` |
 | Ongoing | `true` (cannot be swiped away) |
-| Content Intent | Opens the host app's main Activity when tapped |
+| Small icon | `R.drawable.ic_baseline_control_camera_24` |
+| Tap action | Opens the activity class passed in as `contentClass` |
+| Action button (API 26+) | Label `R.string.accessibility_service_action` ("Stop"), broadcasts to [[StopServiceReceiver]] |
 
-## Public Methods
+The icon, channel name and button label are resources, so your app can override them by defining resources with the same names.
+
+## Methods
 
 ### `getNewNotification(context, contentClass)`
 
-Creates the notification channel (if needed) and a new notification. Used by [[MediaProjectionService]] when starting the foreground service.
+Creates the channel (API 26+), builds the initial notification ("Status" / "Automation is ready to go"), posts it, and returns it with its ID for `startForeground()`.
 
-**Returns:** `Pair<Notification, Int>` — the notification and its ID.
+**Returns:** `Pair<Notification, Int>`
+
+[[MediaProjectionService]] calls this when it starts. It is also what initializes the internal `NotificationManager`.
 
 ### `updateNotification(context, contentClass, isRunning, message, title?, displayBigText?)`
 
-Updates the existing notification with new content.
+Replaces the notification's content.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `context` | `Context` | — | Application context |
-| `contentClass` | `Class<*>` | — | Activity to launch on tap |
-| `isRunning` | `Boolean` | — | Whether the bot is currently running |
-| `message` | `String` | — | Custom message to display |
-| `title` | `String` | `"Status"` | Notification title |
-| `displayBigText` | `Boolean` | `false` | Uses `BigTextStyle` for expandable text |
+| `context` | `Context` | - | Any context |
+| `contentClass` | `Class<*>` | - | Activity opened when the notification is tapped |
+| `isRunning` | `Boolean` | - | Only used when `message` is empty: "Bot process is running" or "Bot process is stopped" |
+| `message` | `String` | - | Body text. Takes priority over `isRunning`. |
+| `title` | `String` | `"Status"` | Title |
+| `displayBigText` | `Boolean` | `false` | Use `BigTextStyle` for `message` and show "Swipe down to see more..." when collapsed |
 
+> [!WARNING]
+> `updateNotification()` uses the `NotificationManager` that `getNewNotification()` created. Calling it before [[MediaProjectionService]] has started throws `UninitializedPropertyAccessException`.
 
-| Scenario | Call |
-|---|---|
-| Bot started | `updateNotification(ctx, cls, true, "Automation is now running")` |
-| Bot stopped normally | `updateNotification(ctx, cls, false, "Completed successfully with no errors.")` |
-| Bot stopped by user | `updateNotification(ctx, cls, false, "Bot was manually stopped.")` |
-| Exception | `updateNotification(ctx, cls, false, "ExceptionName\nTap me...", title = "Encountered Exception", displayBigText = true)` |
-| Device slept | `updateNotification(ctx, cls, false, "Bot stopped: Device went to sleep.")` |
+To get the activity class the same way the library does:
 
+```kotlin
+val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
+val activityClass = Class.forName(launch.component!!.className)
+NotificationUtils.updateNotification(context, activityClass, true, "Collecting daily rewards...")
+```
 
 ### `cancelAllNotifications(context)`
 
-Cancels all active notifications. Called during service shutdown to ensure the notification is removed from the shade.
+Cancels **all** of the app's notifications, not just the status one, and logs what remains. Used when [[MediaProjectionService]]'s projection stops. ([[BotService]]'s dismissal check calls `NotificationManager.cancelAll()` directly.)
+
+## Messages Posted by the Library
+
+| When | Message | Posted by |
+|---|---|---|
+| Service started | "Automation is ready to go" | [[MediaProjectionService]] |
+| Run started | "Automation is now running" | [[BotService]] |
+| User tapped the button to stop | "Bot was manually stopped." | [[BotService]] |
+| Screen turned off during a run | "Bot stopped: Device went to sleep." | [[ScreenStateReceiver]] |
+| Exception reported through `ExceptionEvent` | Title "Encountered Exception", big text with the exception class and "Tap me to see more details." | [[BotService]] |
+| Exception caught by the bot thread itself | "Encountered an Exception: `<e>`. Tap me to see more details.", or "Bot stopped: `<message>`" for interrupts whose message mentions "crashed" or "stopped unexpectedly" | [[BotService]] |
+| Run cleaned up without an exception | "Completed successfully with no errors." | [[BotService]] |
+
+> [!NOTE]
+> `performCleanUp()` writes "Completed successfully with no errors." at the end of every run that did not report an exception. A "manually stopped" or "device went to sleep" message is usually replaced by it moments later, once cleanup runs. Only the notification from an `ExceptionEvent` is protected from being overwritten. The messages from the bot thread's own `catch` block are replaced too.

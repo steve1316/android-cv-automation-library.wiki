@@ -1,5 +1,12 @@
 # [[Home]]
 
+# Guides
+
+### [[Getting Started]]
+### [[Architecture]]
+### [[Troubleshooting]]
+### [[Contributing]]
+
 # Core Services
 
 ### [[BotService]]
@@ -20,10 +27,11 @@
 
 # Configuration & Data
 
-### [[JSONParser]]
+### [[SharedData]]
 ### [[SettingsHelper]]
 ### [[SQLiteSettingsManager]]
-### [[SharedData]]
+### [[JSONParser]]
+### [[UserStorageManager]]
 
 # Logging & Error Handling
 
@@ -33,6 +41,10 @@
 # Communication
 
 ### [[EventBus Events]]
+
+# App Updates
+
+### [[AppUpdater]]
 
 # External Integrations
 

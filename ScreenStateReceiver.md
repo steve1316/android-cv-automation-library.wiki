@@ -1,59 +1,63 @@
 # ScreenStateReceiver
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.ScreenStateReceiver`
 
-**Type:** `BroadcastReceiver`
+**Type:** `BroadcastReceiver` with static `register()` / `unregister()` helpers
 **Source:** [`ScreenStateReceiver.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/utils/ScreenStateReceiver.kt)
 
 ---
 
 ## Overview
 
-`ScreenStateReceiver` detects when the device screen turns on or off. Its primary purpose is to **gracefully stop the bot when the device goes to sleep**, preventing gestures from being dispatched on a sleeping device.
+`ScreenStateReceiver` stops a run when the device screen turns off. Without it, the bot keeps "tapping" a locked screen, which wastes battery and can do unexpected things once the screen comes back on.
 
-> [!WARNING]
-> Without this receiver, the bot would continue tapping and swiping on a locked/sleeping screen — wasting battery, causing unintended actions, and potentially destabilizing the system.
-
-## Registration
+## Registering
 
 > [!IMPORTANT]
-> This receiver **must be registered dynamically** at runtime — it cannot be declared in `AndroidManifest.xml` because `ACTION_SCREEN_OFF` and `ACTION_SCREEN_ON` are only delivered to dynamically registered receivers.
+> `ACTION_SCREEN_OFF` and `ACTION_SCREEN_ON` are only delivered to receivers registered at runtime. Declaring this receiver in the manifest does nothing.
 
 ```kotlin
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ScreenStateReceiver.register(this)
+        ScreenStateReceiver.register(applicationContext)
     }
 
     override fun onDestroy() {
+        ScreenStateReceiver.unregister(applicationContext)
         super.onDestroy()
-        ScreenStateReceiver.unregister(this)
     }
 }
 ```
 
+Use the **application context** for both calls. A receiver registered on an activity context is tied to that activity and leaks or throws when the activity is recreated.
+
 | Method | Description |
 |---|---|
-| `register(context)` | Registers for `ACTION_SCREEN_OFF` and `ACTION_SCREEN_ON`. No-op if already registered. |
-| `unregister(context)` | Unregisters the receiver. No-op if not registered. |
+| `register(context)` | Registers one shared instance for screen on and off. Does nothing if already registered. Errors are logged, not thrown. |
+| `unregister(context)` | Unregisters it. Does nothing if not registered. |
+
+> [!NOTE]
+> The receiver lives as long as whatever registered it. If your activity unregisters in `onDestroy()` while the services keep running in the background, the screen-off protection goes away with the activity. Register from your `Application` class instead if you need it for the whole process lifetime.
 
 ## Behavior
 
-### Screen Off (`ACTION_SCREEN_OFF`)
+### Screen off
 
-When the screen turns off and `BotService.isRunning == true`:
+If `BotService.isRunning` is `true`:
 
-1. **Disables gestures** — `MyAccessibilityService.disableGestures()`
-2. **Interrupts the bot thread** — `BotService.interruptBotThread()`
-3. **Logs the event** — writes to [[MessageLog]]
-4. **Updates the notification** — "Bot stopped: Device went to sleep."
+1. `MyAccessibilityService.disableGestures()` - from now on every gesture returns `false` without touching the screen.
+2. `BotService.interruptBotThread()` - your code gets an `InterruptedException` at its next sleep or `checkInterruption()` call. Gestures do **not** throw here: because step 1 already closed the gate, `tap()`, `swipe()` and `scroll()` return `false` before they check the interrupt. Check their return value, or call `checkInterruption()` in your loops.
+3. Logs "Bot stopped: Device went to sleep." to [[MessageLog]].
+4. Updates the notification with the same text.
 
 > [!CAUTION]
-> The order matters: gestures are disabled **before** the thread is interrupted to ensure no gestures slip through during the interrupt handling.
+> Gestures are disabled **before** the interrupt so that a gesture already being prepared cannot slip through while the interrupt is handled. Keep this order if you stop runs from your own code.
 
-### Screen On (`ACTION_SCREEN_ON`)
+The services stay up and the floating button stays visible. The run ends through the normal cleanup path once your entry point returns.
 
-Currently logged for informational purposes only. No automatic action is taken — the user must manually restart the bot.
+### Screen on
+
+Only logged. Nothing restarts automatically. Gestures are re-enabled when the user starts the next run.

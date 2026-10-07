@@ -1,6 +1,6 @@
 # StopServiceReceiver
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.utils.StopServiceReceiver`
 
@@ -11,24 +11,7 @@
 
 ## Overview
 
-`StopServiceReceiver` handles the "Stop" action button in the status notification. When the user taps Stop in the notification shade, this receiver stops [[MediaProjectionService]], which triggers the full shutdown chain.
-
-## How It Works
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant Notification
-    participant StopServiceReceiver
-    participant MediaProjectionService
-
-    User->>Notification: Tap "Stop" action
-    Notification->>StopServiceReceiver: Broadcast intent
-    StopServiceReceiver->>MediaProjectionService: context.stopService()
-    MediaProjectionService->>MediaProjectionService: Full cleanup chain
-```
-
-The implementation is minimal:
+`StopServiceReceiver` handles the **Stop** button in the status notification (Android 8.0+). [[NotificationUtils]] attaches a broadcast `PendingIntent` targeting this receiver, and the receiver stops [[MediaProjectionService]].
 
 ```kotlin
 class StopServiceReceiver : BroadcastReceiver() {
@@ -42,9 +25,30 @@ class StopServiceReceiver : BroadcastReceiver() {
 ## Manifest Declaration
 
 > [!IMPORTANT]
-> This receiver must be declared in your app's `AndroidManifest.xml`:
+> The library does not declare this receiver. Add it to your app's manifest, or the Stop button does nothing.
 
 ```xml
-<receiver android:name="com.steve1316.automation_library.utils.StopServiceReceiver"
+<receiver
+    android:name="com.steve1316.automation_library.utils.StopServiceReceiver"
     android:exported="false" />
 ```
+
+The broadcast is explicit (it names the class), so the receiver does not need an intent filter or to be exported.
+
+## What Stopping Does
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant N as Notification
+    participant R as StopServiceReceiver
+    participant MPS as MediaProjectionService
+
+    User->>N: tap Stop
+    N->>R: broadcast
+    R->>MPS: context.stopService()
+    MPS->>MPS: destroyed, foreground notification removed
+```
+
+> [!NOTE]
+> This path uses `stopService()`, not the STOP intent from `MediaProjectionService.getStopIntent()`. It does not call `MediaProjection.stop()` itself, so the cleanup in `MediaProjectionStopCallback.onStop()` (releasing the display, stopping [[BotService]], posting `JSEvent("MediaProjectionService", "Not Running")`) only runs if Android ends the projection as a result. See [how a run stops](Architecture#how-a-run-stops) for every stop path.

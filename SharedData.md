@@ -1,91 +1,82 @@
 # SharedData
 
-> Last updated: 2026-04-09
+> Applies to library **v2.8.1**. Last reviewed 2026-10-06.
 
 `com.steve1316.automation_library.data.SharedData`
 
-**Type:** Class with companion object (static fields)
+**Type:** Class with a companion object (static fields)
 **Source:** [`SharedData.kt`](https://github.com/steve1316/android-cv-automation-library/blob/main/app/src/main/java/com/steve1316/automation_library/data/SharedData.kt)
 
 ---
 
 ## Overview
 
-`SharedData` is a centralized data holder for device configuration, display metrics, and runtime settings shared across all framework components.
+`SharedData` holds process-wide values that many components need: the baseline resolution templates are authored for, the live display metrics, where templates live in assets, overlay sizes, and recording options. Some fields are plain variables you set. Others are computed properties that read [[SettingsHelper]] on every access.
 
 ## Constants
 
 | Property | Type | Value | Description |
 |---|---|---|---|
-| `loggerTag` | `String` | `"[AUTO_LIB]"` | Prefix for all log tags in the library |
-| `baselineWidth` | `Float` | `1080f` | Baseline device width (templates match this) |
-| `baselineHeight` | `Float` | `2340f` | Baseline device height |
-| `baselineDPI` | `Int` | `450` | Baseline device DPI |
+| `loggerTag` | `String` | `"[AUTO_LIB]"` | Prefix of every log tag in the library. Filter Logcat with it. |
+| `baselineWidth` | `Float` | `1080f` | Width templates and coordinates are authored for |
+| `baselineHeight` | `Float` | `2340f` | Height templates and coordinates are authored for |
+| `baselineDPI` | `Int` | `450` | DPI of the baseline device |
 
-## Display Metrics (Set at Runtime)
+## Display Metrics
 
-> [!NOTE]
-> These are populated by [[MediaProjectionService]] when the VirtualDisplay is created, and updated on orientation changes.
+Set by [[MediaProjectionService]] every time it creates the virtual display, including after a rotation. They are `0` (or `""`) until the service has started.
 
 | Property | Type | Description |
 |---|---|---|
-| `mainPackagePath` | `String` | Package name of the host app |
-| `displayWidth` | `Int` | Current screen width in pixels |
-| `displayHeight` | `Int` | Current screen height in pixels |
-| `displayDPI` | `Int` | Current screen DPI |
-| `displayDensity` | `Float` | Current screen density factor |
+| `mainPackagePath` | `String` | The host app's package name |
+| `displayWidth` | `Int` | Real screen width in pixels, including system bars |
+| `displayHeight` | `Int` | Real screen height in pixels, including system bars |
+| `displayDPI` | `Int` | `densityDpi` |
+| `displayDensity` | `Float` | `density` (dp to px factor) |
 
-## Template Configuration
+> [!NOTE]
+> These are written by the library. Read them, but do not assign them yourself.
+
+## Template Location
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `templateSubfolderPathName` | `String` | `"/"` | Subfolder path within `/assets/` for template images |
-| `templateImageExt` | `String` | `"png"` | File extension for template images |
+| `templateSubfolderPathName` | `String` | `"/"` | Folder inside `src/main/assets/` that holds template images. A trailing `/` is added when missing. |
+| `templateImageExt` | `String` | `"png"` | Template file extension, without the dot |
+
+With `templateSubfolderPathName = "images"`, `findImage("home_button")` loads `assets/images/home_button.png`. The same values are used by [[MyAccessibilityService]] for tap randomization.
+
+> [!IMPORTANT]
+> Set `templateSubfolderPathName` to your template folder before the first template lookup, for example in your [[ImageUtils]] subclass's `init` block. Keeping templates in a subfolder also keeps them apart from `eng.traineddata` and other assets.
 
 ## Overlay Configuration
 
-Dynamic properties that read from [[SettingsHelper]] on each access:
-
-| Property | Type | Default | Setting Key |
+| Property | Type | Default | Setting read |
 |---|---|---|---|
-| `overlayButtonSizeDP` | `Float` | 40dp (DPI ≥ 400) / 50dp | `misc.overlayButtonSizeDP` |
-| `overlayDismissButtonSizeDP` | `Float` | 50dp (DPI ≥ 400) / 72dp | `misc.overlayDismissButtonSizeDP` |
+| `overlayButtonSizeDP` | `Float` | 40 when `displayDPI >= 400`, else 50 | `misc.overlayButtonSizeDP` |
+| `overlayDismissButtonSizeDP` | `Float` | 50 when `displayDPI >= 400`, else 72 | `misc.overlayDismissButtonSizeDP` |
+| `guidanceRegions` | `Array<IntArray>` | `arrayOf()` | None. Set it from code. |
 
-## Guidance Regions
-
-| Property | Type | Default |
-|---|---|---|
-| `guidanceRegions` | `Array<IntArray>` | `arrayOf()` (empty = full screen allowed) |
-
-Array of `[x, y, width, height]` regions based on the baseline 1080x2340 resolution. Used by [[FloatingOverlayButton]].
+`guidanceRegions` is a list of `[x, y, width, height]` in baseline 1080x2340 pixels. Empty means the button may be placed anywhere. See [guidance regions](FloatingOverlayButton#guidance-regions) for scaling and edge rules. Set it before [[MediaProjectionService]] starts, because it is read once when the button is created.
 
 ## Recording Configuration
 
-Dynamic properties that read from [[SettingsHelper]]:
+| Property | Type | Default | Setting read | Notes |
+|---|---|---|---|---|
+| `enableScreenRecording` | `Boolean` | `false` | `debug.enableScreenRecording` | |
+| `recordingBitRate` | `Int` | `6_000_000` | `debug.recordingBitRate` (default `6`) | Values of 100 or less are multiplied by 1,000,000 (Mbps). Larger values are used as bits per second. |
+| `recordingFrameRate` | `Int` | `30` | `debug.recordingFrameRate` | 30 or 60 intended |
+| `recordingResolutionScale` | `Float` | `1.0` | `debug.recordingResolutionScale` | Clamped to 0.25 to 1.0 |
 
-| Property | Type | Default | Setting Key |
-|---|---|---|---|
-| `enableScreenRecording` | `Boolean` | `false` | `debug.enableScreenRecording` |
-| `recordingBitRate` | `Int` | `6,000,000` | `debug.recordingBitRate`[^1] |
-| `recordingFrameRate` | `Int` | `30` | `debug.recordingFrameRate` |
-| `recordingResolutionScale` | `Float` | `1.0` | `debug.recordingResolutionScale`[^2] |
+See [[ScreenRecorder]].
 
-[^1]: Values ≤100 in the setting are treated as Mbps and multiplied by 1,000,000.
-[^2]: Clamped to 0.25–1.0.
-
-## Usage in Your App
-
-> [!IMPORTANT]
-> Set the template configuration **before** starting the bot.
+## Example
 
 ```kotlin
-SharedData.templateSubfolderPathName = "templates/my_game"
-SharedData.templateImageExt = "png"
+// Once, before starting MediaProjectionService.
+SharedData.templateSubfolderPathName = "images"
+SharedData.guidanceRegions = arrayOf(intArrayOf(520, 0, 280, 110))
 
-// Optional: configure guidance regions
-SharedData.guidanceRegions = arrayOf(
-    intArrayOf(800, 100, 250, 250)
-)
+// Anywhere during a run.
+Log.d(SharedData.loggerTag + "MyBot", "Screen is ${SharedData.displayWidth}x${SharedData.displayHeight}")
 ```
-
-Display metrics and recording settings are managed automatically by the framework.
